@@ -1,0 +1,568 @@
+---
+title: "Metagenomics"
+author: "Maria Hexeberg"
+date: "2026-07-11"
+output: html_document
+editor_options: 
+  chunk_output_type: inline
+---
+
+```{r setup, include=FALSE}
+# Set global chunk options
+knitr::opts_chunk$set(
+  message = FALSE,
+  warning = FALSE
+)
+```
+
+
+# Libraries
+```{r}
+library(tidyverse)
+library(VennDiagram)
+library(gridExtra)
+library(ggplot2)
+library(patchwork)
+library(microseq)
+```
+
+
+# Number of bins by metaSPAdes and MEGAHIT
+```{r}
+metaspades <- data.frame(
+  SampleID = c("S101A", "S102B", "S103C", "S104D", "S105E",
+               "S201L", "S202M", "S203N", "S204O", "S205P"),
+  MetaBAT2 = c(14, 22, NA, 9, 18, 9, 23, 19, 24, 34),
+  MaxBin2 = c(38, 39, 32, 20, 31, 22, 36, 31, 49, 53),
+  CONCOCT = c(107, 102, 101, 66, 82, 73, 101, 80, 102, 127) 
+) %>% 
+  pivot_longer(cols = -SampleID, 
+               names_to = "Method", 
+               values_to = "bins") %>% 
+  mutate(Site = ifelse(startsWith(SampleID, "S1"), "S1", "S2"),
+         Method = factor(Method, levels = c("MetaBAT2", "MaxBin2", "CONCOCT")),
+         Site = factor(Site, levels = c("S1", "S2")))
+
+megahit <- data.frame(
+  Site = c("S1", "S2"),
+  MetaBAT2 = c(132, 154),
+  MaxBin2 = c(295, 274),
+  CONCOCT = c(230, 244)) %>% 
+  pivot_longer(cols = -Site, 
+               names_to = "Method", 
+               values_to = "bins") %>% 
+  mutate(Method = factor(Method, levels = c("MetaBAT2", "MaxBin2", "CONCOCT")),
+         Site = factor(Site, levels = c("S1", "S2")))
+
+method_colors <- c("MetaBAT2" = "#8C65B5", "MaxBin2" = "#E5AF45", "CONCOCT" = "#79A94D")
+
+gglayer_theme <- list(
+  theme_minimal(base_family = "Times New Roman"),
+  scale_fill_manual(values = method_colors),
+  theme(axis.text.x = element_text(size = rel(1.5), angle = 90, vjust = 0.5, hjust = 1),
+        axis.title.x = element_text(size = rel(1.4), vjust = -5),
+        axis.title.y = element_text(size = rel(1.4), vjust = 5),
+        axis.text.y = element_text(size = rel(1.4)),
+        legend.text = element_text(size = rel(1.2)),
+        legend.title = element_text(size = rel(1.3), face = "bold"),
+        plot.margin = unit(c(1,1,1,1), "cm"),
+        plot.title = element_text(size = 16, margin = margin(b = 15)),
+        plot.title.position = "plot"))
+
+metaspades.plt <- ggplot(metaspades) +
+  geom_col(aes(x = SampleID, y = bins, fill = Method), position = "dodge") +
+  labs(x = "Sample ID", y = "Number of Bins", title = "(a)   MetaSPAdes") +
+  gglayer_theme
+
+megahit.plt <- ggplot(megahit) +
+  geom_col(aes(x = Site, y = bins, fill = Method), width = 0.5, position = "dodge") +
+  labs(x = "Site", y = "Number of Bins", title = "(b)   MEGAHIT") +
+  gglayer_theme
+
+# ggsave("Figures/metaspades.png", metaspades, width = 9, height = 6)
+# ggsave("Figures/megahit.png", megahit, width = 9, height = 6)
+# ggsave("Figures/binners.png", metaspades / megahit, width = 9, height = 12)
+```
+
+
+# DRep 
+```{r}
+MAGs_table <- readRDS("MAGs_table.rds")
+
+# Combine highest obtained taxonomic classification with rank
+MAGs_taxon <- MAGs_table %>% 
+  mutate(site = ifelse(startsWith(GenomeID, "S1"), "S1", "S2")) %>% 
+  mutate(across(c(species, genus, family, order, class, phylum), 
+                ~if_else(str_detect(.x, "\\d"), NA_character_, .x)),
+         across(c(species, genus, family), ~na_if(., ""))) %>% 
+  mutate(taxon = coalesce(species, genus, family, order, class, phylum, domain),
+         rank = case_when(
+           !is.na(species) ~ "S",
+           !is.na(genus)   ~ "G",
+           !is.na(family)  ~ "F",
+           !is.na(order)   ~ "O",
+           !is.na(class)   ~ "C",
+           !is.na(phylum)  ~ "P",
+           !is.na(domain) ~ "K",
+           TRUE ~ NA_character_)) %>% 
+  dplyr::select(genome = GenomeID, taxon, rank, site) %>% 
+  mutate(taxon_genome = paste0(taxon, " [", rank, "]"))
+
+Wdb <- read_csv("DRep/Wdb.csv") %>% 
+  group_by(cluster) %>% 
+  dplyr::slice(1) %>% 
+  mutate(genome = str_remove(genome, ".fa")) %>% 
+  right_join(MAGs_taxon, by = "genome") %>% 
+  dplyr::select(genome, taxon_genome, rank, site) 
+
+# Extract cluster
+write_tsv(as.data.frame(Wdb$Name), "clusters.tsv")
+
+# Clusters
+mash <- c(
+  "S1_5.fa (28_1)", "S1_2.fa (28_1)", "S2_55.fa (28_2)",
+  "S2_46.fa (27_2)", "S1_37.fa (27_1)", "S2_33.fa (26_1)",
+  "S2_30.fa (26_1)", "S1_25.fa (25_1)", "S1_17.fa (25_1)",
+  "S201L_1.fa (25_3)", "S2_7.fa (25_2)", "S104D_3.fa (25_4)",
+  "S2_58.fa (22_1)", "S2_41.fa (22_1)", "S202M_4.fa (23_0)",
+  "S2_45.fa (24_0)", "S2_28.fa (20_1)", "S1_6.fa (20_1)",
+  "S205P_5.fa (21_0)", "S1_54.fa (19_1)", "S1_51.fa (19_1)",
+  "S1_56.fa (18_1)", "S1_45.fa (18_1)", "S1_36.fa (17_1)",
+  "S1_16.fa (17_1)", "S2_39.fa (17_1)", "S2_26.fa (17_1)",
+  "S2_53.fa (16_1)", "S2_52.fa (16_1)", "S1_52.fa (16_2)",
+  "S1_53.fa (15_1)", "S102B_1.fa (15_1)", "S101A_2.fa (15_2)",
+  "S103C_1.fa (15_3)", "S1_23.fa (13_1)", "S1_13.fa (13_1)",
+  "S2_13.fa (13_2)", "S2_12.fa (13_2)", "S103C_2.fa (14_0)",
+  "S1_29.fa (12_2)", "S1_15.fa (12_1)", "S2_60.fa (11_1)",
+  "S2_35.fa (11_1)", "S1_20.fa (29_0)", "S2_31.fa (10_2)",
+  "S1_40.fa (10_1)", "S2_51.fa (9_1)", "S2_40.fa (9_1)",
+  "S2_49.fa (8_2)", "S2_42.fa (8_2)", "S1_42.fa (8_1)",
+  "S1_19.fa (8_1)", "S2_47.fa (7_1)", "S2_36.fa (7_1)",
+  "S205P_2.fa (7_1)", "S1_44.fa (6_1)", "S1_31.fa (6_1)",
+  "S2_62.fa (6_1)", "S2_59.fa (6_1)", "S202M_5.fa (6_1)",
+  "S2_20.fa (5_1)", "S2_19.fa (5_1)", "S2_48.fa (4_1)",
+  "S2_32.fa (4_1)", "S2_56.fa (3_1)", "S2_38.fa (3_1)",
+  "S1_41.fa (3_2)", "S1_38.fa (2_1)", "S1_27.fa (2_1)",
+  "S1_4.fa (1_1)", "S1_3.fa (1_1)")
+
+# Create names for MASH clustering
+genomes <- db %>% 
+  mutate(name = paste0(genome, " (", secondary_cluster, ")"), .before = 1) %>% 
+  arrange(match(name, mash)) %>% 
+  left_join(dplyr::select(Wdb, cluster, taxon_genome, site), by = c("secondary_cluster" = "cluster")) %>% 
+  mutate(combined = paste0(site, " | ", taxon_genome, " | ", secondary_cluster))
+
+write_tsv(as.data.frame(genomes$combined), "drep_clusters_taxon.tsv")
+```
+
+
+# Quality Report from CheckM
+```{r}
+# Retain high and medium quality MAGs
+quality <- read_tsv("quality_report.tsv") %>% 
+  as_data_frame() %>% 
+  mutate(Completeness = case_when(
+    Completeness_Model_Used == "Neural Network (Specific Model)" ~ Completeness_Specific,
+    Completeness_Model_Used == "Gradient Boost (General Model)" ~ Completeness_General),
+    quality = case_when(
+      Completeness > 90 & Contamination < 5 ~ "HIGH",
+      Completeness >= 50 & Contamination < 10 ~ "MEDIUM",
+      Completeness < 50 & Contamination < 10 ~ "LOW",
+      TRUE ~ "NONE")) %>% 
+  dplyr::select(quality, everything()) %>% 
+  filter(quality %in% c("HIGH", "MEDIUM"))
+
+samples <- paste0(quality$Name, ".fa")
+
+writeLines(samples, "high_medium_mags.txt")
+```
+
+
+#GTDB-Tk
+```{r}
+gtdbk <- read_tsv("gtdbtk.bac120.summary.tsv") %>% 
+  separate(col = classification,
+           into = c("domain", "phylum", "class", "order", "family", "genus", "species"),
+           sep = ";.__") %>% 
+  mutate(domain = str_remove(domain, "d__"))
+```
+
+
+# CoverM
+```{r}
+coverm <- read_tsv("coverm_genome_coverage.tsv")
+```
+
+
+# MAGs table
+```{r}
+MAGs_table <- gtdbk %>% 
+  dplyr::rename("GenomeID" = "user_genome") %>% 
+  dplyr::select(GenomeID:species) %>% 
+  full_join(
+    dplyr::select(quality, 
+           Name, Completeness = Completeness_General, Contamination, Genome_Size, Total_Contigs,
+           Max_Contig_Length), 
+    by = join_by(GenomeID == Name))
+
+#writexl::write_xlsx(MAGs_table, "MAGs_table.xlsx")
+```
+
+
+# ResFinder 
+```{r}
+gglayer_theme <- list(
+  theme_classic(base_family = "Times New Roman"),
+  theme(
+    strip.background = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+    legend.text = element_text(size = 12),
+    legend.title = element_text(size = 12, hjust = 0.5, vjust = 3),
+    axis.text.x = element_text(size = 10, angle = 90, 
+                               vjust = 0.5, hjust = 1),
+    axis.text.y = element_text(size = 10),
+    axis.title.x = element_text(size = 12, face = "bold"),
+    plot.title = element_text(size = 12, margin = margin(b = 30)),
+    plot.title.position = "panel", 
+    strip.text = element_text(face = "bold", 
+                              size = 12, angle = 90, 
+                              vjust = 0.5, hjust = 0)))
+
+# ResFinder results for metaSPAdes
+ResFinder_metaspades <- read_tsv("resfinder_results_metaspades.tsv")
+
+# Maximum identities of similar resistance genes
+Rf_ms.identity <- ResFinder_metaspades %>% 
+  group_by(Sample, `Resistance gene`) %>% 
+  slice_max(Identity,
+            n = 1,
+            with_ties = FALSE)
+
+# ResFinder results grouped by resistance genes combined with its maximum identity
+Rf_ms.grouped <- ResFinder_metaspades %>% 
+  group_by(Sample, `Resistance gene`) %>% 
+  summarize(Number = n()) %>% 
+  ungroup() %>% 
+  left_join(Rf_ms.identity, by = c("Sample", "Resistance gene")) %>% 
+  mutate(Phenotype = str_replace_all(Phenotype, ",", "\n&")) %>% 
+  arrange(desc(Sample)) %>% 
+  mutate(Sample = factor(Sample, levels = unique(Sample))) 
+
+# Heatmaps
+Rf_MS.plt <- ggplot(Rf_ms.grouped,
+                    aes(x = `Resistance gene`, y = Sample, fill = Identity)) +
+  geom_tile() +
+  geom_text(aes(label=Number),color = "white") +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(80, 100),
+                      breaks = c(80, 90, 100),
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(Phenotype), scales = "free_x", space = "free") +    
+  gglayer_theme +
+  labs(x = "Proteins", y = "", title = "(a)   MetaSPAdes") +
+  theme(plot.title = element_text(hjust = 0)) +
+  coord_fixed()
+
+#ggsave("Figures/Rf_MS_plt.png", Rf_MS.plt, width = 6, height = 6) 
+
+
+# ResFinder results for MEGAHIT
+ResFinder_MegaHit <- read_tsv("resfinder_results_megahit.tsv")
+
+# Maximum identities of similar resistance genes
+Rf_mh.identity <- ResFinder_MegaHit %>% 
+  group_by(Sample, `Resistance gene`) %>% 
+  slice_max(Identity,
+            n = 1,
+            with_ties = FALSE)
+
+# ResFinder results grouped by resistance genes combined with its maximum identity
+Rf_mh.grouped <- ResFinder_MegaHit %>% 
+  group_by(Sample, `Resistance gene`) %>% 
+  summarize(Number = n()) %>% 
+  ungroup() %>% 
+  left_join(Rf_mh.identity, by = c("Sample", "Resistance gene")) %>% 
+  mutate(Phenotype = str_replace_all(Phenotype, ",", "\n&")) %>% 
+  arrange(desc(Sample)) %>% 
+  mutate(Sample = factor(Sample, levels = unique(Sample)))
+
+# Heatmaps
+Rf_MH.plt <- ggplot(Rf_mh.grouped,
+                    aes(x = `Resistance gene`, y = Sample, fill = Identity)) +
+  geom_tile() +
+  geom_text(aes(label=Number),color = "white") +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(80, 100),
+                      breaks = c(80, 90, 100),
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(Phenotype), scales = "free_x", space = "free") +    
+  gglayer_theme +
+  labs(x = "Proteins", y = "", title = "(b) MEGAHIT") +
+  theme(plot.title = element_text(hjust = 0.1)) +
+  coord_fixed()
+
+#ggsave("Figures/Rf_MH_plt.png", Rf_MH.plt, width = 6, height = 6) 
+
+# Combined heatmaps
+rf_contigs <- Rf_MS.plt + (plot_spacer() / Rf_MH.plt) +
+  plot_layout(guides = "collect")
+
+#ggsave("Figures/Rf_contigs.png", rf_contigs, width = 9, height = 7)
+```
+
+
+# BLASTP
+```{r}
+# BLASTP results for metaSPAdes assemblies
+blastp_assemblies <- read_tsv("blastp/proteins_assemblies_blastp.tsv", 
+                              col_names = FALSE, show_col_types = F) %>% 
+  as.data.frame() %>% 
+  setNames(c("Protein_Name", "Query_SeqID", "Subject_SeqID", "Percentage_of_identical_matches", 
+           "Query_Coverage", "Alignment_length", "Number_of_mismatches", "Number_of_gap_openings", 
+           "Start_of_alignment_in_query", "End_of_alignment_in_query", "Start_of_alignment_in_subject", 
+           "End_of_alignment_in_subject", "Expected_value", "Bitscore")) %>% 
+  mutate(Protein_Symbol = str_trim(str_extract(Protein_Name, "^[^\\[]+")),
+         Protein_Name = str_extract(Protein_Name, "(?<=\\[).*?(?=\\])"),
+         Site = ifelse(startsWith(Query_SeqID, "S1"), "S1", "S2"),
+         Assembly = str_extract(Query_SeqID, "^[^_]*"),
+         .before = 1) %>% 
+  filter(Percentage_of_identical_matches >= 50 & Query_Coverage >= 75) %>% 
+  mutate(Site = factor(Site, levels = c("S1", "S2")))
+
+
+# BLASTP results for MAGs
+blastp <- read_tsv("blastp/proteins_blastp.tsv", 
+                   col_names = F, show_col_types = F) %>% 
+  as.data.frame() %>% 
+  setNames(c("Protein_Name", "Query_SeqID", "Subject_SeqID", "Percentage_of_identical_matches", 
+             "Query_Coverage", "Alignment_length", "Number_of_mismatches", "Number_of_gap_openings", 
+             "Start_of_alignment_in_query", "End_of_alignment_in_query", "Start_of_alignment_in_subject", 
+             "End_of_alignment_in_subject", "Expected_value", "Bitscore")) %>% 
+  
+  # Obtained from ChatGPT (OpenAI, GPT-6.2) v
+  mutate(Protein_Symbol = str_trim(str_extract(Protein_Name, "^[^\\[]+")),  
+         Protein_Name = str_extract(Protein_Name, "(?<=\\[).*?(?=\\])"),  
+  #       
+         Site = ifelse(startsWith(Query_SeqID, "S1"), "S1", "S2"),
+         Genome = str_extract(Query_SeqID, "^[^_]*_[^_]*"),
+         .before = 1) %>% 
+  filter(Percentage_of_identical_matches >= 50 & Query_Coverage >= 75) %>% 
+  left_join(dplyr::select(MAGs_taxon, genome, Taxon = taxon_genome), by = c("Genome" = "genome")) %>% 
+  mutate(Taxon = paste0(Taxon, " ", Site))
+```
+
+# BLASTP - Heatmaps MAGS
+```{r}
+plastic_db <- read_tsv("blastp/250915_plastic_db_meta.tsv") 
+pathways <- c("Auxiliar\nalkane\ngene", "Terminal/\nbiterminal\noxidation", 
+              "Subterminal\noxidation", "Finnerty\npathway", "Hydroc. uptake", 
+              "PE", "PET", "PUR", "PU", "PA", "PEG", "PHA", "PBAT","PLA", "PVA", 
+              "NR", "Multiple", "Other")
+
+
+# Theme settings for blastp heatmaps
+gglayer_theme <- list(
+  theme_classic(base_family = "Times New Roman"),
+  theme(
+    strip.background = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+    legend.text = element_text(size = 18),
+    legend.key.size = unit(1, "cm"),
+    legend.title = element_text(size = 20, hjust = 0.5),
+    axis.text.x = element_text(size = 20, angle = 90, vjust = 0.5, hjust = 1),
+    axis.text.y = element_text(size = 18),
+    axis.title.x = element_text(size = 25, face = "bold"),
+    plot.title = element_text(size = 40),
+    strip.text = element_text(face = "bold", size = 21, angle = 90, vjust = 0.5, hjust = 0)
+  ))
+
+# BlastP MAGs results with pathways
+blastp_pathways <- blastp %>% 
+  left_join(plastic_db, 
+            by = c("Protein_Symbol" = "accession")) %>% 
+  mutate(pathway = case_when(                                          
+        compound == "Plastics" & grepl("/", pathway) ~ "Multiple",
+        pathway == "LDPE" ~ "PE",
+        pathway == "Nylon" ~ "PA",
+        TRUE ~ pathway)) %>% 
+  mutate(pathway = str_replace_all(pathway, 
+                                   "Terminal/biterminal_oxidation", 
+                                   "Terminal/_biterminal_oxidation"),
+         pathway = str_replace_all(pathway, "_", "\n"),
+         pathway = replace_na(pathway, "Other"),
+         pathway = factor(pathway, pathways)) %>%   
+  arrange(desc(Site)) %>%
+  mutate(Taxon = factor(Taxon, levels = unique(Taxon))) %>%
+  group_by(Taxon, pathway, Protein_Name) %>%
+  slice_max(Percentage_of_identical_matches, 
+            n = 1,
+            with_ties = FALSE) %>%
+  ungroup()
+
+# Site-level
+blastp_pathways_site <- blastp_pathways %>% 
+   mutate(Site = factor(Site, levels = c("S2", "S1"))) %>%
+  group_by(Site, pathway, Protein_Name) %>%
+  slice_max(
+    Percentage_of_identical_matches,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+
+# Heatmaps
+blast_mags_site <- ggplot(blastp_pathways_site) +
+  geom_tile(aes(x = Protein_Name, y = Site, fill = Percentage_of_identical_matches)) +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(50, 100),
+                      breaks = c(60, 70, 80, 90), 
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(pathway), scales = "free_x", space = "free") +    
+  gglayer_theme +
+  labs(x = "Proteins", y = "", title = "(a)   Site") +
+  theme(legend.justification = c(0, -0.4), legend.direction = "vertical", legend.location = "plot") +
+  coord_fixed()
+
+blast_mags <- ggplot(blastp_pathways) +
+  geom_tile(aes(x = Protein_Name, y = Taxon, fill = Percentage_of_identical_matches)) +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(50, 100),
+                      breaks = c(60, 70, 80, 90), 
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(pathway), scales = "free_x", space = "free") +    
+  gglayer_theme +
+  labs(x = "Proteins", y = "", title = "(b)   MAGs") +
+  theme(legend.position = "none") +
+  coord_fixed()
+
+blastp_mags <- (blast_mags_site / blast_mags) +
+  plot_layout(heights = c(1,3)) +
+  plot_annotation(title = "MAGs",
+                  theme = theme(plot.title = element_text(size = 40, hjust = 0.5, 
+                                                          family = "Times New Roman"))) 
+#ggsave("Figures/blastp_mags.png", blastp_mags, width = 20, height = 20)
+```
+
+
+# BLASTP - Heatmaps metaSPAdes assemblies
+```{r}
+gglayer_theme <- list(
+  theme_classic(base_family = "Times New Roman"),
+  theme(
+    strip.background = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+    legend.text = element_text(size = 21),
+    legend.key.size = unit(1, "cm"),
+    legend.title = element_text(size = 26, hjust = 0.5),
+    axis.text.x = element_text(size = 22, angle = 90, vjust = 0.5, hjust = 1),
+    axis.text.y = element_text(size = 21),
+    axis.title.x = element_text(size = 25, face = "bold"),
+    plot.title = element_text(size = 40),
+    strip.text = element_text(face = "bold", size = 22, angle = 90, vjust = 0.5, hjust = 0)
+  ))
+
+
+# BlastP assembly results with pathways
+blastp_assemb.pw <- blastp_assemblies %>% 
+  left_join(plastic_db, 
+            by = c("Protein_Symbol" = "accession")) %>% 
+  mutate(pathway = case_when(                                         
+        compound == "Plastics" & grepl("/", pathway) ~ "Multiple",
+        pathway == "LDPE" ~ "PE",
+        pathway == "Nylon" ~ "PA",
+        TRUE ~ pathway)) %>% 
+  mutate(pathway = str_replace_all(pathway, "Terminal/biterminal_oxidation",
+                                   "Terminal/_biterminal_oxidation"),
+         pathway = str_replace_all(pathway, "Hydrocarbon_uptake", "Hydroc. uptake"),
+         pathway = str_replace_all(pathway, "_", "\n"),
+         pathway = replace_na(pathway, "Other"),
+         pathway = factor(pathway, pathways) )%>%   
+  arrange(desc(Assembly)) %>% 
+  mutate(Assembly = factor(Assembly, levels = unique(Assembly))) %>%
+  group_by(Assembly, pathway, Protein_Name) %>%
+  slice_max(Percentage_of_identical_matches,
+            n = 1,
+            with_ties = FALSE) %>%
+  ungroup()
+
+# BlastP assembly results at site-level with pathways
+blastp_assemb.pw_site <- blastp_assemb.pw %>% 
+  mutate(Site = factor(Site, levels = c("S2", "S1")))%>%
+  group_by(Site, pathway, Protein_Name) %>%
+  slice_max(
+    Percentage_of_identical_matches,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+
+# Blastp results split in half
+half <- length(pathways) / 2
+
+# Heatmaps - site-level
+blast_ass1_site <- blastp_assemb.pw_site %>% 
+  filter(pathway %in% pathways[1:half]) %>% 
+  ggplot() +
+  geom_tile(aes(x = Protein_Name, y = Site, fill = Percentage_of_identical_matches)) +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(50, 100),
+                      breaks = c(60, 70, 80, 90), 
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(pathway), scales = "free_x", space = "free") +
+  gglayer_theme +
+  labs(x = "Proteins", y = "", title = "(a)   Site") +
+  theme(legend.justification = c(0, -0.3), legend.direction = "vertical", legend.location = "plot") +
+  coord_fixed()
+
+blast_ass2_site <- blastp_assemb.pw_site %>%
+  filter(pathway %in% pathways[(half + 1):length(pathways)]) %>%
+  ggplot() +
+  geom_tile(aes(x = Protein_Name, y = Site, fill = Percentage_of_identical_matches)) +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(50, 100),
+                      breaks = c(60, 70, 80, 90), 
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(pathway), scales = "free_x", space = "free") + 
+  gglayer_theme +
+  labs(x = "Proteins", y = "") +
+  theme(legend.position = "none") +
+  coord_fixed()
+
+# Heatmaps
+blast_ass1 <- blastp_assemb.pw %>% 
+  filter(pathway %in% pathways[1:half]) %>% 
+  ggplot() +
+  geom_tile(aes(x = Protein_Name, y = Assembly, fill = Percentage_of_identical_matches)) +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(50, 100),
+                      breaks = c(60, 70, 80, 90), 
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(pathway), scales = "free_x", space = "free") +
+  gglayer_theme +
+  labs(x = "Proteins", y = "", title = "(b)   Assemblies") +
+  theme(legend.justification = c(0, -0.2), legend.direction = "vertical", legend.location = "plot") +
+  coord_fixed()
+
+blast_ass2 <- blastp_assemb.pw %>%
+  filter(pathway %in% pathways[(half + 1):length(pathways)]) %>%
+  ggplot() +
+  geom_tile(aes(x = Protein_Name, y = Assembly, fill = Percentage_of_identical_matches)) +
+  scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
+                      limits = c(50, 100),
+                      breaks = c(60, 70, 80, 90), 
+                      name = "Identity (%)") +
+  facet_grid(cols = vars(pathway), scales = "free_x", space = "free") + 
+  gglayer_theme +
+  labs(x = "Proteins", y = "") +
+  theme(legend.position = "none") +
+  coord_fixed()
+
+# Heatmaps combined
+blastp_ass <- (blast_ass1_site / blast_ass2_site / blast_ass1 / blast_ass2) +
+  plot_layout(nrow = 4, heights = c(1,1,3,3)) +
+  plot_annotation(title = "ASSEMBLIES",
+                  theme = theme(plot.title = element_text(size = 40, hjust = 0.5, 
+                                                          family = "Times New Roman"))) 
+#ggsave("Figures/blastp_ass.png", blastp_ass, width = 20, height = 35)
+```
+
