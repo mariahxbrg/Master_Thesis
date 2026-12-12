@@ -107,7 +107,7 @@ rm -rf "$OUTPUT_DIR/diversity-metrics"
 qiime diversity core-metrics-phylogenetic \
     --i-phylogeny "$OUTPUT_DIR/asv-seqs-rooted-tree.qza" \
     --i-table "$OUTPUT_DIR/asv-table.qza" \
-    --p-sampling-depth 19664 \
+    --p-sampling-depth 19156 \
     --m-metadata-file "$INPUT_DIR/rawdata/sample-metadata.tsv" \
     --output-dir "$OUTPUT_DIR/diversity-metrics"
 echo "Diversity analyses completed."
