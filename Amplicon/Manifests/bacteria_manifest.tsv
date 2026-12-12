@@ -1,0 +1,11 @@
+sample-id	forward-absolute-filepath	reverse-absolute-filepath
+S101A	/cluster/projects/nn9864k/mhex/bacteria/fastp/S101A_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S101A_2_trimmed.fastq.gz
+S102B	/cluster/projects/nn9864k/mhex/bacteria/fastp/S102B_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S102B_2_trimmed.fastq.gz
+S103C	/cluster/projects/nn9864k/mhex/bacteria/fastp/S103C_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S103C_2_trimmed.fastq.gz
+S104D	/cluster/projects/nn9864k/mhex/bacteria/fastp/S104D_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S104D_2_trimmed.fastq.gz
+S105E	/cluster/projects/nn9864k/mhex/bacteria/fastp/S105E_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S105E_2_trimmed.fastq.gz
+S201L	/cluster/projects/nn9864k/mhex/bacteria/fastp/S201L_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S201L_2_trimmed.fastq.gz
+S202M	/cluster/projects/nn9864k/mhex/bacteria/fastp/S202M_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S202M_2_trimmed.fastq.gz
+S203N	/cluster/projects/nn9864k/mhex/bacteria/fastp/S203N_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S203N_2_trimmed.fastq.gz
+S204O	/cluster/projects/nn9864k/mhex/bacteria/fastp/S204O_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S204O_2_trimmed.fastq.gz
+S205P	/cluster/projects/nn9864k/mhex/bacteria/fastp/S205P_1_trimmed.fastq.gz	/cluster/projects/nn9864k/mhex/bacteria/fastp/S205P_2_trimmed.fastq.gz
