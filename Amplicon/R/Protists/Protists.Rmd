@@ -94,14 +94,16 @@ asv_tax <- asv_tax_full %>%
                           "Incertae sedis (Uncertain)", .x)))
 
 asv_table_filtered <- left_join(asv_tax, asv_table, by = "ASV") %>%
-  dplyr::select(ASV, starts_with(c("S1", "S2"))) 
+  dplyr::select(ASV, starts_with(c("S1", "S2"))) %>% 
+  dplyr::select(!S103C)
 
 # Metadata
 metadata <- read_tsv("../metadata.tsv") %>%
   as.data.frame() %>%
   rename("sample-id" = "SampleID" , "area" = "Site") %>%
   slice_tail(n = 10) %>%
-  mutate(Site = factor(Site, levels = c("S1", "S2")))
+  mutate(Site = factor(Site, levels = c("S1", "S2"))) %>% 
+  filter(SampleID != "S103C")
 ```
 
 <br>
@@ -161,7 +163,7 @@ asv_data <- asv_table_filtered %>%
   column_to_rownames("ASV") %>% 
   t()
 
-rarefied <- rarefy(asv_data , min)
+rarefied <- rarefy(asv_data, min)
 
 # Rarecurve
 rarecurve <- rarecurve(asv_data, step = 50, min, 
@@ -225,7 +227,7 @@ top15 <- function(sample) {
   head(n = 15)
 }
 
-samples <- c("S101A","S102B","S103C","S104D","S105E",
+samples <- c("S101A","S102B", "S104D","S105E",
              "S201L","S202M","S203N","S204O","S205P")
 
 top15_data <- bind_rows(lapply(samples, top15)) %>% 
@@ -289,16 +291,13 @@ gglayer_theme2 <- list(
 )
 ```
 
-## Rarefied matrix from QIIME2
+## Rarefied matrix 
 ```{r}
-rarefied <- read_qza("qiime2/diversity-metrics/rarefied_table.qza")$data %>% 
-  as.data.frame() %>% 
-  rownames_to_column("ASV") %>% 
-  right_join(asv_tax, by = "ASV") %>% 
-  dplyr::select(ASV, starts_with(c("S1", "S2"))) %>% 
-  column_to_rownames("ASV") %>% 
-  drop_na() %>% 
-  t() 
+set.seed(123)
+rarefied <- vegan::rrarefy(asv_table_filtered %>% 
+                             column_to_rownames("ASV") %>% 
+                             t(), 
+                           min)
 ```
 
 ### Shannon diversity
@@ -429,7 +428,7 @@ simpson_plot <- ggplot(simpson, aes(x = Site, y = Simpson, fill = Site)) +
   gglayer_theme2 +
   scale_y_continuous(labels = scales::number_format(accuracy = 0.001))
 
-ggsave("AlphaDiversity/simpson_plot.png", plot = simpson_plot, width = 9, height = 6)
+#ggsave("AlphaDiversity/simpson_plot.png", plot = simpson_plot, width = 9, height = 6)
 
 # Evenness Plot
 evenness_plot <- ggplot(evenness, aes(x = Site, y = Evenness, fill = Site)) +
@@ -452,7 +451,7 @@ richness_plot <- ggplot(observed, aes(x = Site, y = Observed, fill = Site)) +
        subtitle = str_c("Wilcoxon rank-sum test, p = ", sprintf("%.3f", wilcoxon_obs))) +
   gglayer_theme2 
 
-ggsave("AlphaDiversity/richness_plot.png", plot = richness_plot, width = 9, height = 6)
+#ggsave("AlphaDiversity/richness_plot.png", plot = richness_plot, width = 9, height = 6)
 
 # Chao Diversity Plot
 chao_plot <- ggplot(chao, aes(x = Site, y = Chao, fill = Site)) +
@@ -492,34 +491,17 @@ alpha_div_title <- (shannon_plot+simpson_plot+evenness_plot) / (richness_plot+ch
 <br>
 
 # Beta Diversity
-## NMDS
+## Metadata including S103C
 ```{r}
-#Calculating the Bray-Curtis distance
-bc_abund <- asv_table_filtered  %>%
-  column_to_rownames("ASV") %>%  
-  t() %>%  
-  as.matrix() 
-bc_dist <- vegdist(bc_abund, method = "bray", na.rm = T)
-
-#NMDS plot
-set.seed(123)
-nmds <- metaMDS(bc_abund,                  # Calculating NMDS coordinates
-                distance = "bray",
-                try = 50,
-                trymax = 100,
-                maxit = 1000,
-                k = 2)
-
-stress <- nmds$stress                       
-
-nmds <- nmds %>% 
-  scores(nmds, display=c("sites")) %>%      # Extracting Sample Coordinates
-  as.data.frame() %>% 
-  rownames_to_column("SampleID") %>%         
-  left_join(metadata, by = "SampleID") %>% 
+# Metadata
+metadata <- read_tsv("../metadata.tsv") %>%
+  as.data.frame() %>%
+  rename("sample-id" = "SampleID" , "area" = "Site") %>%
+  slice_tail(n = 10) %>%
   mutate(Site = factor(Site, levels = c("S1", "S2")))
 ```
 
+##  Diversity metrics from QIIME2
 ## Bray Curtis distances
 ```{r}
 bc_pcoa_qiime <- read_qza("qiime2/diversity-metrics/bray_curtis_pcoa_results.qza")
@@ -529,7 +511,8 @@ bc_vectors <- bc_pcoa_qiime$data$Vectors %>%
   as.data.frame() %>% 
   left_join(metadata, by = "SampleID")
 
-#PerMANOVA 
+#PerMANOVA
+set.seed(123)
 permanova_bc <- adonis2(bc_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -543,7 +526,7 @@ unw_vectors <- unw_pcoa_qiime$data$Vectors %>%
   left_join(metadata, by = "SampleID")
 
 # PermANOVA
-
+set.seed(123)
 permanova_unw <- adonis2(unw_uf_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -557,6 +540,7 @@ w_vectors <- w_pcoa_qiime$data$Vectors %>%
   left_join(metadata, by = "SampleID")
 
 #PermANOVA
+set.seed(123)
 permanova_w <- adonis2(w_uf_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -571,6 +555,7 @@ jacc_vectors <- jacc_pcoa_qiime$data$Vectors %>%
 
 
 #PermANOVA
+set.seed(123)
 permanova_jacc <- adonis2(jacc_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -585,6 +570,22 @@ permanova_unw <- permanova_adj[4]
 
 
 #NMDS 
+set.seed(123)
+nmds <- metaMDS(as.dist(bc_dist),          # Calculating NMDS coordinates
+                try = 50,
+                trymax = 100,
+                maxit = 1000,
+                k = 2)
+
+stress <- nmds$stress                       
+
+nmds <- nmds %>% 
+  scores(nmds, display=c("sites")) %>%      # Extracting Sample Coordinates
+  as.data.frame() %>% 
+  rownames_to_column("SampleID") %>%         
+  left_join(metadata, by = "SampleID") %>% 
+  mutate(Site = factor(Site, levels = c("S1", "S2")))
+
 subt.color <- if (stress < 0.1) {"red"} else {"black"}
 
 nmds_plot <- ggplot(nmds, aes(x = NMDS1, y = NMDS2, color = Site)) +
@@ -738,24 +739,22 @@ summary(deseq_res)
 
 ## ANCOM-BC2
 ```{r}
-otu_table(physeq.obj) <- otu_table(physeq.obj) + 0.5
-
-ancom <- ancombc2(data = physeq.obj,
-                  fix_formula = "Site",
-                  p_adj_method = "fdr",
-                  prv_cut = 0.2,
-                  lib_cut = 1092,
-                  s0_perc = 0.05,
-                  group = "Site",
-                  struc_zero = T,
-                  neg_lb = T)
-
-ancom_res <- ancom$res %>% 
-  mutate(significance = ifelse(q_SiteS2 < 0.05, "yes", "no"),
-         diff_expressed = ifelse(lfc_SiteS2 > log(2) & 
-                                   q_SiteS2 < 0.05, "S2", 
-                                 ifelse(lfc_SiteS2 < -log(2) & 
-                                          q_SiteS2 < 0.05, "S1", "no")))
+# ancom <- ancombc2(data = physeq.obj,
+#                   fix_formula = "Site",
+#                   p_adj_method = "fdr",
+#                   prv_cut = 0.1,
+#                   lib_cut = 571,
+#                   s0_perc = 0.05,
+#                   group = "Site",
+#                   struc_zero = T,
+#                   neg_lb = T)
+# 
+# ancom_res <- ancom$res %>% 
+#   mutate(significance = ifelse(q_SiteS2 < 0.05, "yes", "no"),
+#          diff_expressed = ifelse(lfc_SiteS2 > log(2) & 
+#                                    q_SiteS2 < 0.05, "S2", 
+#                                  ifelse(lfc_SiteS2 < -log(2) & 
+#                                           q_SiteS2 < 0.05, "S1", "no")))
 ```
 
 ## Plots
@@ -773,7 +772,7 @@ gglayer_theme3 <- list(
         axis.text = element_text(size = 13)))
 
 # DESeq
-lim_lfc <- max(abs((deseq_res %>% filter(!is.na(padj)))$log2FoldChange))
+xlim_lfc <- max(abs((deseq_res %>% filter(!is.na(padj)))$log2FoldChange))
 ylim <- -log(0.01)
 
 deseq_plot <- ggplot(deseq_res) +
@@ -796,109 +795,19 @@ deseq_plot <- ggplot(deseq_res) +
            label = "S2", color = "#368F8B", size = 7) +
   annotate("text", x = (-xlim_lfc/1.3), y = ylim, 
            label = "S1", color = "#D55E65", size = 7) +
-  labs(title = "(a)   Differential Abundance Analysis", 
-       subtitle = "DESeq2", 
+  labs(subtitle = "DESeq2", 
        x = expression(log[2]~fold~change), 
        y = expression(-log[e]~of~adjusted~`p-value`)) + 
   gglayer_theme3
 
 #ggsave("DifferentialAbundance/deseq_plot.png", plot = deseq_plot, width = 9, height = 6)
 
-# ANCOMBC2
-lim_lfc <- max(abs((ancom_res %>% filter(!is.na(q_SiteS2)))$lfc_SiteS2))
-ylim <- -log(0.01)
 
-ancom_plot <- ggplot(ancom_res %>% filter(!is.na(q_SiteS2))) +
-  geom_point(data = subset(ancom_res, diff_expressed == "no"), 
-             color = "grey", size = 3,
-             aes(x = lfc_SiteS2, y = -log(q_SiteS2))) +
-  geom_point(data = subset(ancom_res, diff_expressed == "S1"), 
-             color = "#D55E65", alpha = 0.6, size = 3,
-             aes(x = lfc_SiteS2, y = -log(q_SiteS2))) +
-  geom_point(data = subset(ancom_res, diff_expressed == "S2"), 
-             color = "#368F8B", alpha = 0.6, size = 3,
-             aes(x = lfc_SiteS2, y = -log(q_SiteS2))) +
-  geom_vline(xintercept = c(-log(2), log(2)), 
-             linetype = "dashed", col = "grey") +
-  geom_hline(yintercept = -log(0.05), 
-             linetype = "dashed", col = "grey") +
-  xlim(-xlim_lfc, xlim_lfc) +
-  ylim(0, ylim) +
-  annotate("text", x = xlim_lfc/1.3, y = ylim, 
-           label = "S2", color = "#368F8B", size = 7) +
-  annotate("text", x = (-xlim_lfc/1.3), y = ylim, 
-           label = "S1", color = "#D55E65", size = 7) +
-  labs(subtitle = "ANCOM-BC2", 
-       x = expression(log[e]~fold~change),
-       y = expression(-log[e]~of~adjusted~`p-value`)) +
-  gglayer_theme3
-
-#ggsave("DifferentialAbundance/ancom_plot.png", plot = ancom_plot, width = 9, height = 6)
-
-difAb <- deseq_plot + ancom_plot +
+difAb <- deseq_plot +
   plot_annotation(title = "PROTISTS",
                   theme = theme(plot.title = element_text(family = "Times New Roman", 
                                                           size = 20, hjust = 0.5)))
-  
+  difAb
 #ggsave("DifferentialAbundance/difAb.png", plot = difAb, width = 12, height = 6)
 ```
 
-## Significantly Different ASVs
-```{r}
-# From DESeq2
-deseq_sig <- deseq_res %>% 
-  filter(padj < 0.05) %>% 
-  dplyr::select(ASV, log2FoldChange) %>% 
-  dplyr::rename("DESeq2" = "log2FoldChange")
-  
-# From ANCOM-BC2
-ancom_sig <- ancom_res %>% 
-  filter(q_SiteS2 < 0.05) %>% 
-  dplyr::select(taxon, lfc_SiteS2) %>% 
-  mutate(lfc_SiteS2 = log2(exp(lfc_SiteS2))) %>% 
-  dplyr::rename("ANCOMBC2" = "lfc_SiteS2",
-               "ASV" = "taxon")
-
-# Combined with highest obtained rank
-sig <- full_join(deseq_sig, ancom_sig, by = "ASV") %>% 
-  left_join(asv_tax, by = "ASV") %>% 
-  pivot_longer(cols = c("DESeq2", "ANCOMBC2"), names_to = "Method", values_to = "l2fc") %>% 
-  mutate(Site = ifelse(l2fc < 0, "Site 1", "Site 2"),
-         Method = factor(Method, levels = c("DESeq2", "ANCOMBC2"))) %>% 
-  dplyr::select(ASV, Site, Method, l2fc, everything()) %>% 
-  mutate(Taxon_label = coalesce(Species, Genus, Family, Order, Class, Phylum, Kingdom)) %>% 
-  arrange(desc(Taxon_label)) %>% 
-  mutate(ASV = factor(ASV, levels = unique(ASV)))
-```
-
-```{r}
-diff <- ggplot(sig) +
-  geom_col(aes(x = ASV, y = l2fc, fill = Site, colour = Method), 
-           position = position_dodge(width = 0.8),
-           linewidth = 1,
-           width = 0.7) +
-  coord_flip() +
-  # Obtained from ChatGPT (OpenAI, GPT-6.2) v
-  scale_x_discrete(                
-    labels = setNames(
-      as.character(sig$Taxon_label),
-      as.character(sig$ASV))) +
-  #
-  geom_hline(yintercept = 0, color = "black", linewidth = 0.3) +
-  scale_fill_manual(values = colors, na.translate = F) +
-  scale_colour_manual(values = c("DESeq2" = "#79A94D", "ANCOMBC2" = "#E5AF45")) +
-  labs(x = "Taxonomic Assignment", 
-       y = expression(log[2]~fold~change)) +
-  theme_minimal(base_family = "Times New Roman") +
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
-        axis.title = element_text(size = 13),
-        axis.text = element_text(size = 12),
-        plot.margin = unit(c(1,1,1,1), "cm"),
-        plot.title = element_text(size = 15, margin = margin(b = 15)),
-        plot.title.position = "plot",
-        legend.text = element_text(size = 12),
-        legend.title = element_text(size = 12)) +
-  guides(color = guide_legend(override.aes = list(fill = NA)))
-
-#ggsave("DifferentialAbundance/diff.png", plot = diff, width = 9, height = 9)
-```

@@ -155,7 +155,7 @@ asv_data <- asv_table_filtered %>%
   column_to_rownames("ASV") %>% 
   t()
 
-rarefied <- rarefy(asv_data , min)
+rarefied <- rarefy(asv_data, min)
 
 # Rarecurve
 rarecurve <- rarecurve(asv_data, step = 50, min, ylab = "Number of Unique Sequences observed", xlab = "Sequencing Depth") 
@@ -271,16 +271,13 @@ gglayer_theme2 <- list(
 )
 ```
 
-## Rarefied matrix from QIIME2
+## Rarefied matrix
 ```{r}
-rarefied <- read_qza("qiime2/diversity-metrics/rarefied_table.qza")$data %>% 
-  as.data.frame() %>% 
-  rownames_to_column("ASV") %>% 
-  right_join(asv_tax, by = "ASV") %>% 
-  dplyr::select(ASV, starts_with(c("S1", "S2"))) %>% 
-  column_to_rownames("ASV") %>% 
-  drop_na() %>% 
-  t() 
+set.seed(123)
+rarefied <- vegan::rrarefy(asv_table_filtered %>% 
+                             column_to_rownames("ASV") %>% 
+                             t(), 
+                           min)
 ```
 
 ## Shannon diversity
@@ -475,33 +472,6 @@ alpha_div_title <- (shannon_plot+simpson_plot+evenness_plot) / (richness_plot+ch
 <br>
 
 # Beta Diversity
-## NMDS
-```{r}
-#Calculating the Bray-Curtis distance
-bc_abund <- asv_table_filtered  %>%
-  column_to_rownames("ASV") %>%  
-  t() %>%  
-  as.matrix() 
-bc_dist <- vegdist(bc_abund, method = "bray", na.rm = T)
-
-#NMDS plot
-set.seed(123)
-nmds <- metaMDS(bc_abund,                  # Calculating NMDS coordinates
-                distance = "bray",
-                try = 50,
-                trymax = 100,
-                maxit = 1000,
-                k = 2)
-
-stress <- nmds$stress                       
-
-nmds <- nmds %>% 
-  scores(nmds, display=c("sites")) %>%      # Extracting Sample Coordinates
-  as.data.frame() %>% 
-  rownames_to_column("SampleID") %>%         
-  left_join(metadata, by = "SampleID") %>% 
-  mutate(Site = factor(Site, levels = c("S1", "S2")))
-```
 
 ## Diversity metrics from QIIME2
 ### Bray Curtis distances
@@ -516,6 +486,7 @@ bc_vectors <- bc_pcoa_qiime$data$Vectors %>%
 #PerMANOVA 
 bc_dist <- read_qza("qiime2/diversity-metrics/bray_curtis_distance_matrix.qza")$data %>% 
   as.matrix()
+set.seed(123)
 permanova_bc <- adonis2(bc_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -529,6 +500,7 @@ unw_vectors <- unw_pcoa_qiime$data$Vectors %>%
 # PermANOVA
 unw_uf_dist <- read_qza("qiime2/diversity-metrics/unweighted_unifrac_distance_matrix.qza")$data %>% 
   as.matrix()
+set.seed(123)
 permanova_unw <- adonis2(unw_uf_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -542,6 +514,7 @@ w_vectors <- w_pcoa_qiime$data$Vectors %>%
 #PermANOVA
 w_uf_dist <- read_qza("qiime2/diversity-metrics/weighted_unifrac_distance_matrix.qza")$data %>%
   as.matrix()
+set.seed(123)
 permanova_w <- adonis2(w_uf_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -556,6 +529,7 @@ jacc_vectors <- jacc_pcoa_qiime$data$Vectors %>%                             # P
 #PermANOVA
 jacc_dist <- read_qza("qiime2/diversity-metrics/jaccard_distance_matrix.qza")$data %>% 
   as.matrix()
+set.seed(123)
 permanova_jacc <- adonis2(jacc_dist ~ Site, data = metadata, permutations = 9999)
 ```
 
@@ -568,6 +542,22 @@ permanova_w <- permanova_adj[3]
 permanova_unw <- permanova_adj[4]
 
 #NMDS 
+set.seed(123)
+nmds <- metaMDS(as.dist(bc_dist),          # Calculating NMDS coordinates
+                try = 50,
+                trymax = 100,
+                maxit = 1000,
+                k = 2)
+
+stress <- nmds$stress                       
+
+nmds <- nmds %>% 
+  scores(nmds, display=c("sites")) %>%      # Extracting Sample Coordinates
+  as.data.frame() %>% 
+  rownames_to_column("SampleID") %>%         
+  left_join(metadata, by = "SampleID") %>% 
+  mutate(Site = factor(Site, levels = c("S1", "S2")))
+
 subt.color <- if (stress < 0.1) {"red"} else {"black"}
 
 nmds_plot <- ggplot(nmds, aes(x = NMDS1, y = NMDS2, color = Site)) +
@@ -705,6 +695,7 @@ physeq.obj <- phyloseq(OTU, TAX, samples)
 ```{r}
 deseq <- phyloseq_to_deseq2(physeq.obj, ~Site)
 deseq <- DESeq(deseq)
+
 deseq_res <- results(deseq, pAdjustMethod = "fdr") %>% 
   as.data.frame() %>% 
   mutate(significance = ifelse(padj < 0.05, "yes", "no"),
@@ -721,7 +712,7 @@ ancom <- ancombc2(data = physeq.obj,
                   p_adj_method = "fdr",
                   pseudo_sens = TRUE,
                   prv_cut = 0.1,
-                  lib_cut = 22203,
+                  lib_cut = 13606,
                   s0_perc = 0.05,
                   group = "Site",
                   struc_zero = TRUE,
@@ -830,13 +821,13 @@ volc <- deseq_plot + ancom_plot +
 ```{r}
 #From DESeq2
 deseq_sig <- deseq_res %>% 
-  filter(padj < 0.05) %>% 
+  filter(diff_expressed $in$ c("S1", "S2")) %>% 
   dplyr::select(ASV, log2FoldChange) %>% 
   dplyr::rename("DESeq2" = "log2FoldChange")
   
 #From ANCOM-BC2
 ancom_sig <- ancom_res %>% 
-  filter(q_SiteS2 < 0.05) %>% 
+  filter(diff_expressed $in$ c("S1", "S2")) %>% 
   dplyr::select(taxon, lfc_SiteS2) %>% 
   mutate(lfc_SiteS2 = log2(exp(lfc_SiteS2))) %>% 
   dplyr::rename("ANCOMBC2" = "lfc_SiteS2",

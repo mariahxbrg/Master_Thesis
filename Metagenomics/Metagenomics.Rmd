@@ -149,7 +149,8 @@ mash <- c(
 genomes <- db %>% 
   mutate(name = paste0(genome, " (", secondary_cluster, ")"), .before = 1) %>% 
   arrange(match(name, mash)) %>% 
-  left_join(dplyr::select(Wdb, cluster, taxon_genome, site), by = c("secondary_cluster" = "cluster")) %>% 
+  left_join(dplyr::select(Wdb, cluster, taxon_genome, site), 
+            by = c("secondary_cluster" = "cluster")) %>% 
   mutate(combined = paste0(site, " | ", taxon_genome, " | ", secondary_cluster))
 
 write_tsv(as.data.frame(genomes$combined), "drep_clusters_taxon.tsv")
@@ -178,7 +179,7 @@ writeLines(samples, "high_medium_mags.txt")
 ```
 
 
-#GTDB-Tk
+# GTDB-Tk
 ```{r}
 gtdbk <- read_tsv("gtdbtk.bac120.summary.tsv") %>% 
   separate(col = classification,
@@ -199,10 +200,8 @@ coverm <- read_tsv("coverm_genome_coverage.tsv")
 MAGs_table <- gtdbk %>% 
   dplyr::rename("GenomeID" = "user_genome") %>% 
   dplyr::select(GenomeID:species) %>% 
-  full_join(
-    dplyr::select(quality, 
-           Name, Completeness = Completeness_General, Contamination, Genome_Size, Total_Contigs,
-           Max_Contig_Length), 
+  full_join(dplyr::select(quality, Name, Completeness = Completeness_General, 
+                          Contamination, Genome_Size, Total_Contigs, Max_Contig_Length), 
     by = join_by(GenomeID == Name))
 
 #writexl::write_xlsx(MAGs_table, "MAGs_table.xlsx")
@@ -351,6 +350,7 @@ blastp <- read_tsv("blastp/proteins_blastp.tsv",
   mutate(Taxon = paste0(Taxon, " ", Site))
 ```
 
+
 # BLASTP - Heatmaps MAGS
 ```{r}
 plastic_db <- read_tsv("blastp/250915_plastic_db_meta.tsv") 
@@ -403,16 +403,16 @@ blastp_pathways <- blastp %>%
 blastp_pathways_site <- blastp_pathways %>% 
    mutate(Site = factor(Site, levels = c("S2", "S1"))) %>%
   group_by(Site, pathway, Protein_Name) %>%
-  slice_max(
-    Percentage_of_identical_matches,
-    n = 1,
-    with_ties = FALSE
-  ) %>%
+  slice_max(Percentage_of_identical_matches,
+            n = 1,
+            with_ties = FALSE) %>%
   ungroup()
 
 # Heatmaps
 blast_mags_site <- ggplot(blastp_pathways_site) +
-  geom_tile(aes(x = Protein_Name, y = Site, fill = Percentage_of_identical_matches)) +
+  geom_tile(aes(x = Protein_Name, 
+                y = Site, 
+                fill = Percentage_of_identical_matches)) +
   scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
                       limits = c(50, 100),
                       breaks = c(60, 70, 80, 90), 
@@ -424,7 +424,9 @@ blast_mags_site <- ggplot(blastp_pathways_site) +
   coord_fixed()
 
 blast_mags <- ggplot(blastp_pathways) +
-  geom_tile(aes(x = Protein_Name, y = Taxon, fill = Percentage_of_identical_matches)) +
+  geom_tile(aes(x = Protein_Name, 
+                y = Taxon, 
+                fill = Percentage_of_identical_matches)) +
   scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
                       limits = c(50, 100),
                       breaks = c(60, 70, 80, 90), 
@@ -489,11 +491,9 @@ blastp_assemb.pw <- blastp_assemblies %>%
 blastp_assemb.pw_site <- blastp_assemb.pw %>% 
   mutate(Site = factor(Site, levels = c("S2", "S1")))%>%
   group_by(Site, pathway, Protein_Name) %>%
-  slice_max(
-    Percentage_of_identical_matches,
-    n = 1,
-    with_ties = FALSE
-  ) %>%
+  slice_max(Percentage_of_identical_matches,
+            n = 1,
+            with_ties = FALSE) %>%
   ungroup()
 
 # Blastp results split in half
@@ -503,7 +503,9 @@ half <- length(pathways) / 2
 blast_ass1_site <- blastp_assemb.pw_site %>% 
   filter(pathway %in% pathways[1:half]) %>% 
   ggplot() +
-  geom_tile(aes(x = Protein_Name, y = Site, fill = Percentage_of_identical_matches)) +
+  geom_tile(aes(x = Protein_Name, 
+                y = Site, 
+                fill = Percentage_of_identical_matches)) +
   scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
                       limits = c(50, 100),
                       breaks = c(60, 70, 80, 90), 
@@ -517,7 +519,9 @@ blast_ass1_site <- blastp_assemb.pw_site %>%
 blast_ass2_site <- blastp_assemb.pw_site %>%
   filter(pathway %in% pathways[(half + 1):length(pathways)]) %>%
   ggplot() +
-  geom_tile(aes(x = Protein_Name, y = Site, fill = Percentage_of_identical_matches)) +
+  geom_tile(aes(x = Protein_Name, 
+                y = Site, 
+                fill = Percentage_of_identical_matches)) +
   scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
                       limits = c(50, 100),
                       breaks = c(60, 70, 80, 90), 
@@ -532,7 +536,9 @@ blast_ass2_site <- blastp_assemb.pw_site %>%
 blast_ass1 <- blastp_assemb.pw %>% 
   filter(pathway %in% pathways[1:half]) %>% 
   ggplot() +
-  geom_tile(aes(x = Protein_Name, y = Assembly, fill = Percentage_of_identical_matches)) +
+  geom_tile(aes(x = Protein_Name, 
+                y = Assembly, 
+                fill = Percentage_of_identical_matches)) +
   scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
                       limits = c(50, 100),
                       breaks = c(60, 70, 80, 90), 
@@ -546,7 +552,9 @@ blast_ass1 <- blastp_assemb.pw %>%
 blast_ass2 <- blastp_assemb.pw %>%
   filter(pathway %in% pathways[(half + 1):length(pathways)]) %>%
   ggplot() +
-  geom_tile(aes(x = Protein_Name, y = Assembly, fill = Percentage_of_identical_matches)) +
+  geom_tile(aes(x = Protein_Name, 
+                y = Assembly, 
+                fill = Percentage_of_identical_matches)) +
   scale_fill_gradient(low = "#ebd2a9", high = "#a3262d", 
                       limits = c(50, 100),
                       breaks = c(60, 70, 80, 90), 
